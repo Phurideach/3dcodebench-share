@@ -1,0 +1,7 @@
+3dcodebench/
+reference/
+results/
+__pycache__/
+*.log
+.venv/
+.DS_Store
