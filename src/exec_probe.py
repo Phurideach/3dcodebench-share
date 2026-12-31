@@ -6,6 +6,17 @@ from mathutils import Vector
 path, tag = sys.argv[sys.argv.index("--") + 1:][:2]
 del sys.argv[1:]  # keep the tag away from the script
 res = {"status": "OK", "n_meshes": 0, "n_verts": 0, "n_faces": 0, "total_area": 0.0, "bbox": [0.0, 0.0, 0.0], "error": ""}
+def clear_scene():  # same as export_glb.py's _clear_scene, so both judges start from an empty scene
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete()
+    for col in (bpy.data.meshes, bpy.data.curves, bpy.data.cameras,
+                bpy.data.lights, bpy.data.materials, bpy.data.node_groups):
+        for item in list(col):
+            col.remove(item)
+    bpy.context.scene.cursor.location = (0, 0, 0)
+
+
+clear_scene()
 try:
     runpy.run_path(path, run_name="__main__")
 except BaseException:
