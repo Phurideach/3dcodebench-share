@@ -12,7 +12,7 @@ saved as <inst>.rejected.py (never executed) and scored as failures.
 Usage: python3 -I src/run_single.py --split dev [--cats Fork_seed0 ...] [--out results/qwen3-8b_single]
 Then execute + export GLB with the repo's core/export_glb.py (BLENDER env var, see log.md).
 """
-import argparse, ast, importlib.util, json, re, sys, threading, time, urllib.request
+import argparse, ast, importlib.util, json, re, shutil, sys, threading, time, urllib.request
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
@@ -23,9 +23,13 @@ MODEL, OLLAMA = "qwen3:8b", "http://localhost:11434/api/chat"
 PARSE_RETRIES = 3
 ALLOWED_IMPORTS = {"bpy", "bmesh", "mathutils", "math", "random", "itertools", "collections", "functools",
                    "dataclasses", "enum", "typing", "numpy"}
-FORBIDDEN_CALLS = {"open", "exec", "eval", "compile", "__import__", "input", "breakpoint"}
+# Best-effort static filter, NOT a sandbox: Python can always be obfuscated around a check like this.
+FORBIDDEN_NAMES = {"open", "exec", "eval", "compile", "__import__", "input", "breakpoint", "globals", "vars", "__builtins__"}
+FORBIDDEN_ATTRS = {"open", "save", "savez", "savez_compressed", "savetxt", "tofile", "fromfile", "load", "loadtxt",
+                   "genfromtxt", "memmap", "open_memmap", "ctypeslib", "DataSource", "execfile", "as_module"}
 FORBIDDEN_PATTERN = re.compile(
-    r"bpy\.ops\.wm\.(save|open|quit|link|append|read_homefile|path_open|url_open)|bpy\.ops\.(render|script|export|import_)"
+    r"bpy\.ops\.wm\.(save|open|quit|link|append|read_homefile|path_open|url_open|\w+_(export|import))"
+    r"|bpy\.ops\.(render|script|export|import_|image|file|preferences|text)"
     r"|bpy\.app\.(handlers|timers)|bpy\.data\.libraries|os\.system|\.popen|sys\.exit")
 
 
@@ -35,19 +39,38 @@ def load_strip():
     return m.strip_code_fence
 
 
+def _bad_attr(name):
+    return name.startswith("_") or name in FORBIDDEN_ATTRS or name.startswith("save_")
+
+
 def safety_check(code):
     """Return list of violations (empty = ok)."""
     bad = []
     tree = ast.parse(code)
+    getattr_calls = set()
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             bad += [f"import {a.name}" for a in n.names if a.name.split(".")[0] not in ALLOWED_IMPORTS]
         elif isinstance(n, ast.ImportFrom):
             if (n.module or "").split(".")[0] not in ALLOWED_IMPORTS: bad.append(f"from {n.module} import")
-        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FORBIDDEN_CALLS:
-            bad.append(f"call {n.func.id}")
+            bad += [f"from {n.module} import {a.name}" for a in n.names if a.name == "*" or _bad_attr(a.name)]
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "getattr":
+            getattr_calls.add(n.func)  # allowed only with a harmless literal attribute name
+            k = n.args[1] if len(n.args) > 1 else None
+            if not (isinstance(k, ast.Constant) and isinstance(k.value, str) and not _bad_attr(k.value)):
+                bad.append("getattr with unsafe or computed name")
+        elif isinstance(n, ast.Name) and (n.id in FORBIDDEN_NAMES or (n.id == "getattr" and n not in getattr_calls)):
+            bad.append(f"name {n.id}")
+        elif isinstance(n, ast.Attribute) and _bad_attr(n.attr) and n.attr not in ("__init__", "__name__"):
+            bad.append(f"attribute .{n.attr}")
     bad += [f"pattern {m.group(0)}" for m in FORBIDDEN_PATTERN.finditer(code)]
     return bad
+
+
+def require_blender(path):
+    """Stop before spending any model tokens if Blender is not where we expect it."""
+    if not shutil.which(path):
+        raise SystemExit(f"Blender not found at {path!r}: set the BLENDER environment variable to the full path")
 
 
 def build_system(api_reference=None):
@@ -97,7 +120,7 @@ def main():
         calls, code, t0, timed_out = [], None, time.time(), False
         for attempt in range(PARSE_RETRIES + 1):
             try: r = chat(system, user, a.temperature, a.seed + attempt, a.num_predict, a.num_ctx, a.think)
-            except (TimeoutError, OSError) as e:  # client waited >1800 s: record it instead of crashing the whole run
+            except TimeoutError as e:  # waited >1800 s: record it. Connection errors (Ollama not running) stop the run, no record
                 calls.append({"prompt_eval_count": None, "eval_count": None, "done_reason": "client_timeout", "error": repr(e)[:200]})
                 timed_out = True; break
             text = r["message"]["content"]

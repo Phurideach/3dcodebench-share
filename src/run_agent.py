@@ -6,7 +6,7 @@ Safety: code passed to run_blender goes through run_single.safety_check first; r
 The final script is re-checked independently with core/export_glb.py afterwards (same as every other condition).
 Usage: python3 -I src/run_agent.py --cats GlowingRocks_seed0 --out results/pilot_agent [--max-tool-rounds 6] [--num-predict 4096]
 """
-import argparse, ast, json, os, re, subprocess, tempfile, time, urllib.request, importlib.util
+import argparse, ast, json, os, re, secrets, subprocess, tempfile, time, urllib.request, importlib.util
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
@@ -88,11 +88,12 @@ def run_blender(code, workdir, n):
     v = rs.safety_check(code)
     if v: return {"status": "REJECTED_UNSAFE", "error": "not executed; disallowed: " + ", ".join(v)[:300]}
     p = workdir / f"agent_run_{n}.py"; p.write_text(code)
+    tag = "PROBE-" + secrets.token_hex(8)  # the script cannot guess it, so it cannot fake a result
     try:
-        r = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(SRC / "exec_probe.py"), "--", str(p)],
+        r = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(SRC / "exec_probe.py"), "--", str(p), tag],
                            capture_output=True, text=True, timeout=120, cwd=tempfile.mkdtemp())
     except subprocess.TimeoutExpired: return {"status": "ERR_TIMEOUT", "error": "script did not finish in 120 s"}
-    m = re.search(r"^PROBE (.*)$", r.stdout, re.M)
+    m = re.search(rf"^{tag} (.*)$", r.stdout, re.M)
     return json.loads(m.group(1)) if m else {"status": "ERR_EXEC", "error": (r.stderr or r.stdout)[-800:]}
 
 
@@ -120,6 +121,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=600)
     a = ap.parse_args()
     cats = a.cats or json.load(open(ROOT / "data" / "splits.json"))[a.split]
+    rs.require_blender(BLENDER)
     system = rs.build_system().rstrip() + NOTE
     strip = rs.load_strip()
     for c in cats:
@@ -159,7 +161,7 @@ def main():
                     else: res = f"Unknown tool {fn}"; info = {}
                     tlog.append({"round": rnd, "name": fn, **info, "result_chars": len(res)})
                     msgs.append({"role": "tool", "tool_name": fn, "content": res})
-        except (TimeoutError, OSError) as e: stop = "client_timeout"; calls.append({"prompt_eval_count": None, "eval_count": None, "done_reason": "client_timeout"})
+        except TimeoutError: stop = "client_timeout"; calls.append({"prompt_eval_count": None, "eval_count": None, "done_reason": "client_timeout"})
         json.dump(msgs, open(d / "messages.json", "w"), indent=1)
         (d / "raw_final.txt").write_text(final)
         code, src = None, None

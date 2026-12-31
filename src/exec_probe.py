@@ -1,9 +1,10 @@
-"""Run a generated script inside Blender (-b --factory-startup) and print one JSON line: PROBE {...}.
-Used by run_agent.py's run_blender tool. Usage: Blender -b --factory-startup -P exec_probe.py -- <script.py>"""
+"""Run a generated script inside Blender (-b --factory-startup) and print one JSON line: <tag> {...}.
+Used by run_agent.py's run_blender tool. Usage: Blender -b --factory-startup -P exec_probe.py -- <script.py> <tag>"""
 import sys, json, runpy, traceback, bpy
 from mathutils import Vector
 
-path = sys.argv[sys.argv.index("--") + 1]
+path, tag = sys.argv[sys.argv.index("--") + 1:][:2]
+del sys.argv[1:]  # keep the tag away from the script
 res = {"status": "OK", "n_meshes": 0, "n_verts": 0, "n_faces": 0, "total_area": 0.0, "bbox": [0.0, 0.0, 0.0], "error": ""}
 try:
     runpy.run_path(path, run_name="__main__")
@@ -33,4 +34,4 @@ if res["status"] == "OK":
             f"bbox={res['bbox']}. Faces are missing or collapsed to zero area. "
             "Use bmesh.ops.create_cube/create_cone/create_uvsphere or modifiers instead of manual bm.faces.new indexing."
         )
-print("PROBE " + json.dumps(res))
+print(f"\n{tag} " + json.dumps(res))

@@ -151,6 +151,10 @@ def main():
     a.reviewer_think = a.think or a.reviewer_think
     _CTX = a.num_ctx
     cats = a.cats or json.load(open(ROOT / "data" / "splits.json"))[a.split]
+    rs.require_blender(ra.BLENDER)
+    if a.init_from:  # a mistyped folder must not silently become a fresh run
+        missing = [c for c in cats if not (ROOT / a.init_from / c / "record.json").exists()]
+        if missing: raise SystemExit(f"--init-from {a.init_from}: no record.json for {', '.join(missing)}")
     coder_system = rs.build_system()
     fb_template = (rs.PROMPTS / "multi_turn_feedback_template.txt").read_text()
 
@@ -173,7 +177,9 @@ def main():
             if a.init_from and not state_path.exists():
                 init_dir = ROOT / a.init_from / c
                 init_py = init_dir / f"{c}.py"
-                if init_py.exists():
+                if not init_py.exists():
+                    print(f"  {c} init: previous run produced no script, starting from scratch", flush=True)
+                else:
                     last_code = init_py.read_text()
                     init_err = ra.run_blender(last_code, d, 0)
                     last_err = init_err
@@ -267,7 +273,7 @@ def main():
                               open(state_path, "w"), indent=1)
                     print(f"STEP_PAUSED {c} finished_round={rnd} next_round={rnd + 1} wall={round(wall_fn(), 1)}s", flush=True)
                     break
-        except (TimeoutError, OSError) as e:
+        except TimeoutError as e:
             stop = "wall_timeout" if (a.wall_timeout > 0 and wall_fn() >= a.wall_timeout - 10) else "client_timeout"
             calls.append({"role": "unknown", "round": len(rounds), "done_reason": stop,
                           "prompt_eval_count": None, "eval_count": None, "error": repr(e)[:200]})

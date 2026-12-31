@@ -90,6 +90,10 @@ def main():
     system = rs.build_system(a.api_reference)
     template = (rs.PROMPTS / "multi_turn_feedback_template.txt").read_text()
     task = (REPO / "benchmark" / "categories" / cat / "prompt_description.txt").read_text().strip()
+    done = d / "record.json"
+    if done.exists() and "cat" in json.load(open(done)):  # only a finished run has "cat"
+        print("skip", cat); return
+    rs.require_blender(BLENDER)
     calls, rounds, code = [], [], None
     t0 = time.time()
     if a.init_from:
@@ -107,6 +111,8 @@ def main():
             rounds.append({"attempt": attempt, "status": "REJECTED_UNSAFE", "violations": v}); break
         (d / f"{cat}.py").write_text(code); (d / f"{cat}.round{attempt - 1}.py").write_text(code)
         log = execute(results_root, model, cat)
+        if log.get("status") == "NO_LOG":  # the exporter itself failed: not the model's fault, do not retry on it
+            raise SystemExit(f"export_glb.py produced no log: {log.get('error')}")
         ok = log.get("status") == "OK" or (log.get("n_meshes") or 0) >= 1 and log.get("status") in (None, "OK")
         rounds.append({"attempt": attempt, "truncated_output": trunc, "status": log.get("status"),
                        "n_meshes": log.get("n_meshes"), "error_tail": clean_error(log.get("error"))[-500:]})
