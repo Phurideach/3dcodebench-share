@@ -10,15 +10,15 @@ for execution; scripts that import outside the allowed list or use file/process/
 saved as <inst>.rejected.py (never executed) and scored as failures.
 
 Usage: python3 -I src/run_single.py --split dev [--cats Fork_seed0 ...] [--out results/qwen3-8b_single]
-Then execute + export GLB with the repo's core/export_glb.py (BLENDER env var, see log.md).
+Then execute + export GLB with the repo's core/export_glb.py (BLENDER env var, see README.md).
 """
-import argparse, ast, importlib.util, json, re, shutil, sys, threading, time, urllib.request
+import argparse, ast, importlib.util, json, re, shutil, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent  # project root: data/, prompts/, 3dcodebench/, results/
 REPO = ROOT / "3dcodebench"
-PROMPTS = ROOT / "prompts"  # repo prompts with environment facts changed to ours (Blender 5.3, no scipy); see log.md
+PROMPTS = ROOT / "prompts"  # repo prompts with environment facts changed to ours (Blender 5.3, no scipy); see NOTICE.md
 MODEL, OLLAMA = "qwen3:8b", "http://localhost:11434/api/chat"
 PARSE_RETRIES = 3
 ALLOWED_IMPORTS = {"bpy", "bmesh", "mathutils", "math", "random", "itertools", "collections", "functools",
@@ -83,17 +83,28 @@ def build_system(api_reference=None):
     return system
 
 
+def post(body, timeout):
+    """POST to Ollama. Setup mistakes stop the run with a readable message; timeouts still raise TimeoutError."""
+    req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r: return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"Ollama error {e.code}: {e.read().decode(errors='replace')[:300]}")
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, TimeoutError): raise e.reason
+        raise SystemExit(f"Cannot reach Ollama at {OLLAMA}: open the Ollama app or run `ollama serve` ({e.reason})")
+
+
 def chat(system, user, temperature, seed, num_predict, num_ctx, think=False):
     body = {"model": MODEL, "stream": False, "think": think,
             "options": {"temperature": temperature, "seed": seed, "num_predict": num_predict, "num_ctx": num_ctx},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
-    req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
     done, t0 = threading.Event(), time.time()
     def tick():  # progress only; does not touch the request
         while not done.wait(5): print(f"  waiting for model... {time.time() - t0:.0f} s", flush=True)
     threading.Thread(target=tick, daemon=True).start()
     try:
-        with urllib.request.urlopen(req, timeout=1800) as r: return json.load(r)
+        return post(body, 1800)
     finally: done.set()
 
 

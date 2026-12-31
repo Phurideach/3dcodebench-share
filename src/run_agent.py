@@ -6,7 +6,7 @@ Safety: code passed to run_blender goes through run_single.safety_check first; r
 The final script is re-checked independently with core/export_glb.py afterwards (same as every other condition).
 Usage: python3 -I src/run_agent.py --cats GlowingRocks_seed0 --out results/pilot_agent [--max-tool-rounds 6] [--num-predict 4096]
 """
-import argparse, ast, json, os, re, secrets, subprocess, tempfile, time, urllib.request, importlib.util
+import argparse, ast, json, os, re, secrets, subprocess, tempfile, time, importlib.util
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
@@ -107,8 +107,7 @@ TOOLS = [
 def chat(msgs, a, rnd=0):
     body = {"model": rs.MODEL, "stream": False, "think": a.think, "tools": TOOLS, "messages": msgs,
             "options": {"temperature": a.temperature, "seed": a.seed + rnd, "num_predict": a.num_predict, "num_ctx": a.num_ctx}}
-    req = urllib.request.Request(rs.OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=a.timeout) as r: return json.load(r)
+    return rs.post(body, a.timeout)
 
 
 def main():

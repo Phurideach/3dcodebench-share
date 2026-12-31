@@ -43,16 +43,23 @@ licenses/   license ของโค้ดต้นทาง
 
 ## สิ่งที่ต้องมี
 
-- Python 3 (ทดสอบกับ 3.14.7), git
+- Python 3.12 ขึ้นไป (ทดสอบกับ 3.14.7), git เช็คด้วย `python3 --version` เพราะ `python3` ที่ติดมากับ Mac อาจเป็น 3.9 ซึ่งเก่าไป
 - [Ollama](https://ollama.com) (ทดสอบกับ 0.33.3) และโมเดล `qwen3:8b` (5.2 GB)
-- [Blender](https://www.blender.org/download/) 5.3.0
+- Blender [5.3.0](https://download.blender.org/release/Blender5.3/) (เอกสาร API ใน `prompts/` สร้างจากเวอร์ชันนี้)
 - เครื่องที่ใช้ทดสอบ: Mac M1 RAM 16 GB (ยังไม่เคยลองบน Linux/Windows)
 
 การรันการทดลองใช้แค่ standard library ส่วน `requirements.txt` ใช้เฉพาะตอนคิดคะแนน
 
 ## เตรียมครั้งเดียว
 
-สั่งทุกคำสั่งจากโฟลเดอร์นี้
+ติดตั้ง Python, git, Ollama และ Blender ตามหัวข้อด้านบนก่อน แล้วเปิดแอป Ollama ค้างไว้ (หรือ `ollama serve`)
+
+```bash
+git clone https://github.com/Phurideach/3dcodebench-share.git
+cd 3dcodebench-share
+```
+
+จากนี้สั่งทุกคำสั่งจากโฟลเดอร์ `3dcodebench-share`
 
 ```bash
 git clone https://github.com/gaoypeng/3dcodebench.git
@@ -61,17 +68,34 @@ python3 src/fetch_tasks.py
 ollama pull qwen3:8b
 ```
 
-เปิดแอป Ollama ค้างไว้ (หรือ `ollama serve`)
-
-ถ้า Blender ไม่ได้อยู่ที่ `/Applications/Blender.app` ให้ตั้งตัวแปร `BLENDER` เป็น path เต็มของโปรแกรม:
+ตั้งตัวแปร `BLENDER` เป็น path เต็มของโปรแกรม ต้องสั่งใหม่ทุกครั้งที่เปิด terminal:
 
 ```bash
 export BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
 ```
 
-บรรทัดนี้ต้องสั่งก่อนขั้น export เสมอ แม้จะใช้ path ปกติ
+เช็คว่า Blender ใช้ได้ ต้องเห็นบรรทัด `BLENDER OK 5.3.0`:
+
+```bash
+"$BLENDER" -b --factory-startup --python-expr "import bpy; print('BLENDER OK', bpy.app.version_string)"
+```
+
+### Windows (ยังไม่เคยลองจริง)
+
+ใช้ PowerShell เปลี่ยน `python3` เป็น `python` ทุกคำสั่ง และตั้งสองตัวแปรนี้ทุกครั้งที่เปิดหน้าต่างใหม่ (แก้ path ให้ตรงกับที่ติดตั้ง):
+
+```powershell
+$env:PYTHONUTF8 = "1"
+$env:BLENDER = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+```
+
+ถ้าไม่ตั้ง `PYTHONUTF8` ข้อความใน prompt จะเพี้ยนโดยไม่มี error
 
 ## รัน
+
+เสียบปลั๊กและอย่าพับจอระหว่างรัน ถ้าเครื่องหลับ งานจะหยุดค้าง และเวลาที่หลับจะถูกนับรวมใน `wall_sec`
+
+หนึ่งข้อแบบ single ใช้เวลาราว 2-3 นาทีบน Mac M1 (วัดจาก Fork ข้อเดียว) ระหว่างรอจะขึ้น `waiting for model...`
 
 ข้อที่มี `record.json` แล้วจะถูกข้าม ถ้าจะรันใหม่ให้เปลี่ยน `--out`
 
@@ -115,6 +139,8 @@ python3 3dcodebench/core/export_glb.py --results-root results --model try
 
 เปลี่ยน `try` เป็นชื่อรอบที่ต้องการ
 
+ถ้าเช็ค Blender ผ่านแล้วแต่ข้อที่ลองได้ `ERR_EXEC` หรือ `PARSE_FAIL` แปลว่าโมเดลตอบผิด ไม่ใช่ติดตั้งผิด (ตอนทดสอบ `Fork_seed0` ก็ได้ `ERR_EXEC`)
+
 `GENERATED` แปลว่าได้สคริปต์ ยังไม่ได้แปลว่ารันผ่าน ส่วน `OK` แปลว่ารันได้และมี mesh ไม่ได้แปลว่ารูปทรงถูก `ERR_EXEC` คือสคริปต์ของโมเดลผิด พบได้บ่อย
 
 โหลดเฉลยไว้เทียบ (ประมาณ 220 MB):
@@ -122,6 +148,16 @@ python3 3dcodebench/core/export_glb.py --results-root results --model try
 ```bash
 python3 src/download_reference.py
 ```
+
+## เจอปัญหา
+
+| ข้อความ | วิธีแก้ |
+|---|---|
+| `Cannot reach Ollama` | เปิดแอป Ollama หรือสั่ง `ollama serve` |
+| `model 'qwen3:8b' not found` | `ollama pull qwen3:8b` |
+| `Blender not found` หรือ `No such file or directory: 'blender'` | ตั้งตัวแปร `BLENDER` |
+| หาไฟล์ใน `3dcodebench/` ไม่เจอ | ทำขั้น "เตรียมครั้งเดียว" ให้ครบ และเช็คว่าสั่งจากโฟลเดอร์ `3dcodebench-share` |
+| `CERTIFICATE_VERIFY_FAILED` ตอน `fetch_tasks.py` | Python จาก python.org บน Mac: เปิด `Install Certificates.command` ในโฟลเดอร์ Python ใน Applications |
 
 ## ข้อจำกัด
 

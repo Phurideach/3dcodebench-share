@@ -14,7 +14,7 @@ are summed for fair token-budget comparison against Conditions A, B, and D.
 Usage:
   python3 -I src/run_multiagent.py --cats GlowingRocks_seed0 --think --max-rounds 3 --timeout 1200 --out results/pilot_c2_think
 """
-import argparse, ast, importlib.util, json, time, urllib.request
+import argparse, ast, importlib.util, json, time
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
@@ -61,8 +61,7 @@ def ollama_chat(messages, a, seed_offset, tools=None, think=None, num_predict=No
             "options": {"temperature": a.temperature, "seed": a.seed + seed_offset,
                         "num_predict": np, "num_ctx": a.num_ctx}}
     if tools: body["tools"] = tools
-    req = urllib.request.Request(rs.OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=to) as r: return json.load(r)
+    return rs.post(body, to)
 
 
 def rec_call(role, rnd, r, d, tag):

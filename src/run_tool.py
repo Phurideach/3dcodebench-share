@@ -7,7 +7,7 @@ The model may call the tool up to --max-tool-rounds times, then must answer with
 
 Usage: python3 -I src/run_tool.py --cats GlowingRocks_seed0 --out results/pilot_tool [--num-predict 14000]
 """
-import argparse, ast, json, re, time, urllib.request
+import argparse, ast, json, re, time
 from pathlib import Path
 import importlib.util
 
@@ -64,8 +64,7 @@ TOOLS = [{"type": "function", "function": {
 def chat(messages, a):
     body = {"model": rs.MODEL, "stream": False, "think": a.think, "tools": TOOLS, "messages": messages,
             "options": {"temperature": a.temperature, "seed": a.seed, "num_predict": a.num_predict, "num_ctx": a.num_ctx}}
-    req = urllib.request.Request(rs.OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=1800) as r: return json.load(r)
+    return rs.post(body, 1800)
 
 
 def main():
